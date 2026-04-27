@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Live Namaz Time & Quran</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', Tahoma, sans-serif;
+    background: linear-gradient(135deg, #0f5132, #198754);
+    color: #fff;
+    min-height: 100vh;
+    padding: 20px;
+  }
+  header { text-align: center; margin-bottom: 30px; }
+  h1 { margin-bottom: 10px; font-size: 2rem; }
+  h2 { margin-bottom: 10px; }
+  section {
+    background: rgba(255,255,255,0.1);
+    padding: 20px;
+    border-radius: 12px;
+    margin-bottom: 20px;
+    backdrop-filter: blur(10px);
+    max-width: 900px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  #countdown {
+    text-align: center;
+    font-size: 1.2rem;
+    margin-top: 10px;
+    background: rgba(255,193,7,0.2);
+    padding: 10px;
+    border-radius: 8px;
+  }
+  .times-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 15px;
+    margin-top: 15px;
+  }
+  .time-card {
+    background: rgba(255,255,255,0.2);
+    padding: 15px;
+    border-radius: 10px;
+    text-align: center;
+    transition: transform 0.2s;
+  }
+  .time-card:hover { transform: translateY(-3px); }
+  .time-card.active {
+    background: rgba(255,193,7,0.4);
+    border: 2px solid #ffc107;
+  }
+  .time-card h3 { font-size: 1rem; margin-bottom: 5px; }
+  .time-card p { font-size: 1.3rem; font-weight: bold; }
+  select {
+    padding: 10px;
+    margin: 10px 0;
+    border-radius: 6px;
+    border: none;
+    width: 100%;
+    max-width: 350px;
+    font-size: 1rem;
+  }
+  #quran-text {
+    margin-top: 15px;
+    background: rgba(0,0,0,0.3);
+    padding: 15px;
+    border-radius: 8px;
+    max-height: 500px;
+    overflow-y: auto;
+    line-height: 2;
+  }
+  .ayah {
+    margin-bottom: 15px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.2);
+  }
+  .arabic {
+    font-size: 1.6rem;
+    text-align: right;
+    direction: rtl;
+    margin-bottom: 8px;
+    font-family: 'Traditional Arabic', serif;
+  }
+  .english { opacity: 0.9; }
+  footer { text-align: center; margin-top: 20px; opacity: 0.8; font-size: 0.9rem; }
+  audio { width: 100%; margin-top: 10px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🕌 Live Namaz Time & Quran</h1>
+  <p id="location">Detecting location...</p>
+  <p id="date"></p>
+</header>
+
+<section>
+  <h2>🕐 Today's Prayer Times</h2>
+  <div id="times" class="times-grid">Loading...</div>
+  <div id="countdown">Calculating next prayer...</div>
+</section>
+
+<section>
+  <h2>📖 Read Holy Quran</h2>
+  <label for="surah">Select Surah:</label>
+  <select id="surah"><option>Loading Surahs...</option></select>
+  <audio id="audio" controls style="display:none;"></audio>
+  <div id="quran-text">Please select a Surah to start reading.</div>
+</section>
+
+<footer>
+  <p>Made with ❤️ | APIs: AlAdhan & AlQuran Cloud</p>
+</footer>
+
+<script>
+  // ===== Live Date =====
+  document.getElementById("date").textContent = new Date().toDateString();
+
+  let prayerTimings = null;
+
+  // ===== Get User Location =====
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      pos => loadTimes(pos.coords.latitude, pos.coords.longitude, "Your Location"),
+      () => loadTimes(23.8103, 90.4125, "Dhaka (default)")
+    );
+  } else {
+    loadTimes(23.8103, 90.4125, "Dhaka (default)");
+  }
+
+  // ===== Load Prayer Times =====
+  async function loadTimes(lat, lng, label) {
+    document.getElementById("location").textContent = `📍 ${label}`;
+    try {
+      const url = `https://api.aladhan.com/v1/timings?latitude=${lat}&longitude=${lng}&method=2`;
+      const res = await fetch(url);
+      const data = await res.json();
+      prayerTimings = data.data.timings;
+      const prayers = ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"];
+      document.getElementById("times").innerHTML = prayers
+        .map(p => `<div class="time-card" id="card-${p}"><h3>${p}</h3><p>${prayerTimings[p]}</p></div>`)
+        .join("");
+      updateCountdown();
+      setInterval(updateCountdown, 1000);
+    } catch (e) {
+      document.getElementById("times").textContent = "Error loading prayer times.";
+    }
+  }
+
+  // ===== Countdown to Next Prayer =====
+  function updateCountdown() {
+    if (!prayerTimings) return;
+    const prayers = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"];
+    const now = new Date();
+    let nextPrayer = null, nextTime = null;
+
+    for (const p of prayers) {
+      const [h, m] = prayerTimings[p].split(":").map(Number);
+      const t = new Date();
+      t.setHours(h, m, 0, 0);
+      if (t > now) { nextPrayer = p; nextTime = t; break; }
+    }
+
+    if (!nextPrayer) {
+      const [h, m] = prayerTimings["Fajr"].split(":").map(Number);
+      nextTime = new Date();
+      nextTime.setDate(nextTime.getDate() + 1);
+      nextTime.setHours(h, m, 0, 0);
+      nextPrayer = "Fajr";
+    }
+
+    document.querySelectorAll(".time-card").forEach(c => c.classList.remove("active"));
+    const card = document.getElementById(`card-${nextPrayer}`);
+    if (card) card.classList.add("active");
+
+    const diff = nextTime - now;
+    const hrs = Math.floor(diff / 3600000);
+    const mins = Math.floor((diff % 3600000) / 60000);
+    const secs = Math.floor((diff % 60000) / 1000);
+    document.getElementById("countdown").textContent =
+      `⏳ Next: ${nextPrayer} in ${hrs}h ${mins}m ${secs}s`;
+  }
+
+  // ===== Load Surah List =====
+  async function loadSurahs() {
+    try {
+      const res = await fetch("https://api.alquran.cloud/v1/surah");
+      const data = await res.json();
+      const select = document.getElementById("surah");
+      select.innerHTML = '<option value="">-- Choose Surah --</option>';
+      data.data.forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = s.number;
+        opt.textContent = `${s.number}. ${s.englishName} (${s.name})`;
+        select.appendChild(opt);
+      });
+    } catch (e) {
+      console.error("Failed to load surahs", e);
+    }
+  }
+  loadSurahs();
+
+  // ===== Load Selected Surah =====
+  document.getElementById("surah").addEventListener("change", async (e) => {
+    const num = e.target.value;
+    if (!num) return;
+    const container = document.getElementById("quran-text");
+    container.textContent = "Loading...";
+
+    try {
+      const [arabic, english, audio] = await Promise.all([
+        fetch(`https://api.alquran.cloud/v1/surah/${num}/quran-uthmani`).then(r => r.json()),
+        fetch(`https://api.alquran.cloud/v1/surah/${num}/en.sahih`).then(r => r.json()),
+        fetch(`https://api.alquran.cloud/v1/surah/${num}/ar.alafasy`).then(r => r.json())
+      ]);
+
+      // Audio (full surah by Mishary Alafasy)
+      const audioPlayer = document.getElementById("audio");
+      const surahNumPadded = String(num).padStart(3, "0");
+      audioPlayer.src = `https://server8.mp3quran.net/afs/${surahNumPadded}.mp3`;
+      audioPlayer.style.display = "block";
+
+      container.innerHTML = arabic.data.ayahs.map((a, i) => `
+        <div class="ayah">
+          <div class="arabic">${a.text}</div>
+          <div class="english">${i + 1}. ${english.data.ayahs[i].text}</div>
+        </div>
+      `).join("");
+    } catch (e) {
+      container.textContent = "Error loading Surah.";
+    }
+  });
+</script>
+
+</body>
+</html>
